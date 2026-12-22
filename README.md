@@ -188,6 +188,7 @@ instalação/download e comandos interativos podem aparecer como `skipped`.
 | `23_cleanup` | `cleanup` |
 | `24_udev` | `udev` |
 | `25_network` | `network` |
+| — (extra) VMs KVM/libvirt: GPU no host × VFIO por boot | `kvm_gpu_profile` |
 | `26_wallpaper` | `wallpaper` |
 | `27_certificado` | `certificates` |
 | `28_audio_fuxi` | `audio_fuxi` |
@@ -265,3 +266,32 @@ KUBUNTU_LOG_DIR=/tmp/kubuntu-logs ./run.sh
 Se uma tarefa falhar, corrija o problema e rode de novo. As roles são
 idempotentes; para repetir downloads/instaladores já presentes, use
 `-e kubuntu_force=true`.
+
+## VMs KVM/libvirt com GPU (host × VFIO) — role `kvm_gpu_profile`
+
+A role `kvm_gpu_profile` (tags `kvm,kvm_gpu_profile,libvirt,vfio,gpu,vm`) configura:
+- pacotes `libvirt-daemon-system`, `libvirt-clients`, `virt-manager`, `virtinst`,
+  `qemu-system-x86`, `qemu-utils`, `ovmf`, `swtpm`, `swtpm-tools`, `python3-gi`
+  e `bridge-utils`; usuário nos grupos `kvm`/`libvirt`; `libvirtd` e rede
+  `default` ativos com autostart;
+- módulos `vfio`, `vfio_iommu_type1`, `vfio-pci` no initramfs;
+- entry **`Kubuntu (GPU para VM - VFIO)`** em `/etc/grub.d/40_custom`, gerado a
+  partir do root/boot/UUID e do `GRUB_CMDLINE_LINUX_DEFAULT` atuais (sem
+  hardcode de UUID), com `intel_iommu=on iommu=pt`, os IDs PCI da RTX 4050 +
+  áudio e blacklist dos módulos NVIDIA;
+- serviço **`vm-gpu-profile.service`** + `/usr/local/sbin/vm-gpu-profile.sh` +
+  hostdevs em `/etc/vm-gpu-profile/` (managed=no).
+
+No boot o serviço lê o cmdline:
+- **entry normal** → remove os `<hostdev>` das VMs (`win11-secure-kvm` e
+  `win11-insecure-kvm`): NVIDIA fica no host e as VMs usam QXL;
+- **entry VFIO** → re-anexa GPU+áudio nas duas VMs (só uma usa a GPU por vez).
+
+Uso após reinstalar:
+```bash
+./run.sh tags kvm_gpu_profile
+# ou no play completo: ./run.sh
+```
+Depois faça logout/login (para valer o grupo `libvirt`) e reinicie para testar
+os dois entries do GRUB. As VMs (`qcow2`, NVRAM e definições) continuam sendo
+restauradas/manuseadas à parte em `~/workspace/kvm/<nome-da-vm>/`.

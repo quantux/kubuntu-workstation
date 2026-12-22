@@ -98,6 +98,8 @@
       tags: [udev]
     - role: network
       tags: [network, wifi]
+    - role: kvm_gpu_profile
+      tags: [kvm, kvm_gpu_profile, libvirt, vfio, gpu, vm]
     - role: wallpaper
       tags: [wallpaper, desktop]
     - role: certificates

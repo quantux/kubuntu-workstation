@@ -1,0 +1,25 @@
+---
+# Perfil automático de GPU para VMs KVM/libvirt:
+#   - boot normal: host fica com a GPU NVIDIA; VMs perdem os hostdev PCI
+#   - boot VFIO:  host entrega a GPU (vfio-pci); VMs recebem os hostdev PCI
+# A escolha é feita pelo cmdline do GRUB e aplicada pelo serviço no boot.
+
+kubuntu_kvm_packages:
+  - libvirt-daemon-system
+  - libvirt-clients
+  - virt-manager
+  - virtinst
+  - qemu-system-x86
+  - qemu-utils
+  - ovmf
+  - swtpm
+  - swtpm-tools
+  - python3-gi
+  - bridge-utils
+
+# IDs PCI da GPU passada (RTX 4050 Laptop + áudio HDMI) e módulos que não devem
+# carregar no boot VFIO.
+kubuntu_vfio_gpu_ids: "10de:28a1,10de:22be"
+kubuntu_vfio_module_blacklist: "nvidia,nvidia_drm,nvidia_modeset,nvidia_uvm,nouveau,nvidiafb"
+kubuntu_vfio_grub_title: "Kubuntu (GPU para VM - VFIO)"
+

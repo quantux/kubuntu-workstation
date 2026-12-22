@@ -1,0 +1,173 @@
+---
+# Configura KVM/libvirt com perfis automáticos de GPU conforme o boot do GRUB:
+#   - entry normal: NVIDIA fica no host; VMs rodam sem hostdev (QXL)
+#   - entry VFIO:   host entrega a RTX via vfio-pci; VMs recebem os hostdev
+# O serviço vm-gpu-profile.service aplica o perfil no boot.
+
+- name: Instalar os pacotes de virtualização KVM/libvirt
+  ansible.builtin.apt:
+    name: "{{ kubuntu_kvm_packages }}"
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Descobrir grupos kvm/libvirt existentes
+  ansible.builtin.shell: |
+    set -e
+    for grp in kvm libvirt; do
+      getent group "$grp" >/dev/null 2>&1 && echo "$grp"
+    done
+  args:
+    executable: /bin/bash
+  register: kubuntu_kvm_groups
+  changed_when: false
+
+- name: Adicionar o usuário aos grupos kvm/libvirt
+  ansible.builtin.user:
+    name: "{{ kubuntu_user }}"
+    groups: "{{ kubuntu_kvm_groups.stdout_lines }}"
+    append: true
+  when: kubuntu_kvm_groups.stdout_lines | length > 0
+
+- name: Habilitar e iniciar o libvirtd
+  ansible.builtin.systemd:
+    name: libvirtd
+    enabled: true
+    state: started
+
+- name: Garantir a rede default do libvirt ativa e com autostart
+  ansible.builtin.shell: |
+    set -eu
+    changed=0
+    if ! virsh -c qemu:///system net-info default >/dev/null 2>&1; then
+      virsh -c qemu:///system net-define /usr/share/libvirt/networks/default.xml >/dev/null
+      changed=1
+    fi
+    info="$(LC_ALL=C virsh -c qemu:///system net-info default)"
+    if ! printf '%s\n' "$info" | grep -q '^Active:[[:space:]]*yes'; then
+      virsh -c qemu:///system net-start default >/dev/null
+      info="$(LC_ALL=C virsh -c qemu:///system net-info default)"
+      changed=1
+    fi
+    if ! printf '%s\n' "$info" | grep -q '^Autostart:[[:space:]]*yes'; then
+      virsh -c qemu:///system net-autostart default >/dev/null
+      changed=1
+    fi
+    if [ "$changed" -eq 0 ]; then echo unchanged; else echo changed; fi
+  args:
+    executable: /bin/bash
+  register: kubuntu_libvirt_net
+  changed_when: kubuntu_libvirt_net.stdout | trim == 'changed'
+
+- name: Garantir os módulos VFIO no initramfs
+  ansible.builtin.lineinfile:
+    path: /etc/initramfs-tools/modules
+    line: "{{ item }}"
+    create: true
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - vfio
+    - vfio_iommu_type1
+    - vfio-pci
+  notify: Regenerar initramfs (VFIO)
+
+- name: Descobrir o dispositivo raiz atual
+  ansible.builtin.command:
+    cmd: findmnt -n -o SOURCE /
+  register: kubuntu_vfio_root_raw
+  changed_when: false
+
+- name: Descobrir o UUID da partição de /boot
+  ansible.builtin.shell: |
+    set -eu
+    src="$(findmnt -n -o SOURCE /boot 2>/dev/null || findmnt -n -o SOURCE /)"
+    blkid -s UUID -o value "$src"
+  args:
+    executable: /bin/bash
+  register: kubuntu_vfio_boot_uuid_raw
+  changed_when: false
+
+- name: Ler o cmdline padrão do GRUB
+  ansible.builtin.shell: |
+    grep -E '^GRUB_CMDLINE_LINUX_DEFAULT=' /etc/default/grub | head -n1 | \
+      sed -E "s/^[^=]+=//; s/^['\"]//; s/['\"]$//"
+  args:
+    executable: /bin/bash
+  register: kubuntu_vfio_cmdline_raw
+  changed_when: false
+
+- name: Guardar os dados do entry VFIO
+  ansible.builtin.set_fact:
+    kubuntu_vfio_root: "{{ kubuntu_vfio_root_raw.stdout | trim }}"
+    kubuntu_vfio_boot_uuid: "{{ kubuntu_vfio_boot_uuid_raw.stdout | trim }}"
+    kubuntu_vfio_cmdline: "{{ kubuntu_vfio_cmdline_raw.stdout | trim }}"
+
+- name: Validar os dados do entry VFIO
+  ansible.builtin.assert:
+    that:
+      - kubuntu_vfio_root | length > 0
+      - kubuntu_vfio_boot_uuid | length > 0
+    fail_msg: >-
+      Não consegui determinar root (/dev/mapper/...) ou UUID de /boot para
+      gerar o entry VFIO do GRUB.
+
+- name: Instalar o entry VFIO em /etc/grub.d/40_custom
+  ansible.builtin.template:
+    src: 40_custom.j2
+    dest: /etc/grub.d/40_custom
+    owner: root
+    group: root
+    mode: "0755"
+  register: kubuntu_vfio_grub_custom
+
+- name: Regenerar o GRUB após o entry VFIO
+  ansible.builtin.command:
+    cmd: update-grub
+  when: kubuntu_vfio_grub_custom.changed | bool
+
+- name: Instalar o script vm-gpu-profile
+  ansible.builtin.copy:
+    src: vm-gpu-profile.sh
+    dest: /usr/local/sbin/vm-gpu-profile.sh
+    owner: root
+    group: root
+    mode: "0755"
+  notify: Reiniciar vm-gpu-profile
+
+- name: Criar diretório dos hostdev PCI
+  ansible.builtin.file:
+    path: /etc/vm-gpu-profile
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Instalar os XMLs dos hostdev PCI (GPU e áudio)
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "/etc/vm-gpu-profile/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - gpu-01:00.0.xml
+    - gpu-01:00.1.xml
+  notify: Reiniciar vm-gpu-profile
+
+- name: Instalar a unit systemd vm-gpu-profile.service
+  ansible.builtin.copy:
+    src: vm-gpu-profile.service
+    dest: /etc/systemd/system/vm-gpu-profile.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reiniciar vm-gpu-profile
+
+- name: Habilitar e iniciar vm-gpu-profile.service
+  ansible.builtin.systemd:
+    name: vm-gpu-profile
+    enabled: true
+    state: started
+    daemon_reload: true

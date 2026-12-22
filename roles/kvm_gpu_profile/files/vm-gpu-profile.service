@@ -1,0 +1,12 @@
+[Unit]
+Description=Ajusta perfis GPU das VMs (host vs VFIO) conforme modo de boot
+After=local-fs.target libvirtd.service
+Requires=libvirtd.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/vm-gpu-profile.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,11 @@
+#!/bin/sh
+exec tail -n +3 $0
+# This file provides an easy way to add custom menu entries.  Simply type the
+# menu entries you want to add after this comment.  Be careful not to change
+# the 'exec tail' line above.
+
+menuentry '{{ kubuntu_vfio_grub_title }}' --class kubuntu --class gnu-linux --class gnu --class os $menuentry_id_option 'kubuntu-vfio' {
+    search --no-floppy --fs-uuid --set=root {{ kubuntu_vfio_boot_uuid }}
+    linux /vmlinuz root={{ kubuntu_vfio_root }} ro {{ kubuntu_vfio_cmdline }} intel_iommu=on iommu=pt vfio-pci.ids={{ kubuntu_vfio_gpu_ids }} module_blacklist={{ kubuntu_vfio_module_blacklist }}
+    initrd /initrd.img
+}

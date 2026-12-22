@@ -1,0 +1,11 @@
+---
+- name: Regenerar initramfs (VFIO)
+  ansible.builtin.command:
+    cmd: update-initramfs -u -k all
+
+- name: Reiniciar vm-gpu-profile
+  ansible.builtin.systemd:
+    name: vm-gpu-profile
+    state: restarted
+    enabled: true
+    daemon_reload: true
