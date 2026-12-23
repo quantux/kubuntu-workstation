@@ -1,0 +1,77 @@
+#!/bin/bash
+# Hook do libvirt para:
+#  - VMs que usam o SSD físico Games (win11-secure-kvm e bazzite-kvm):
+#    desmonta a Games no host ao iniciar e remonta ao parar; impede duas VMs
+#    usando a Games ao mesmo tempo (dois escritores NTFS).
+#  - bazzite-kvm: ativa o DNAT do Sunshine (sunshine-dnat.service) enquanto a
+#    VM está rodando e limpa as regras ao parar, para o Sunshine do host
+#    funcionar quando a VM estiver desligada sem precisar lembrar de nada.
+set -u
+
+DOMAIN="${1:-}"
+OP="${2:-}"
+GAMES=/run/media/mths/Games
+A1=run-media-mths-Games-SteamLibrary-steamapps-compatdata.automount
+A2=run-media-mths-Games-SteamLibrary-steamapps-shadercache.automount
+GAMES_VMS=(win11-secure-kvm bazzite-kvm)
+
+is_games_vm=0
+for vm in "${GAMES_VMS[@]}"; do
+  [ "$DOMAIN" = "$vm" ] && is_games_vm=1
+done
+
+if [ "$DOMAIN" = "bazzite-kvm" ]; then
+  case "$OP" in
+    started)
+      systemctl start sunshine-dnat.service >/dev/null 2>&1 || true
+      logger -t libvirt-hook-sunshine "sunshine-dnat ativado para iniciar $DOMAIN"
+      ;;
+    stopped|release)
+      systemctl stop sunshine-dnat.service >/dev/null 2>&1 || true
+      logger -t libvirt-hook-sunshine "sunshine-dnat desativado após parar $DOMAIN"
+      ;;
+  esac
+fi
+
+[ "$is_games_vm" = 1 ] || exit 0
+
+peer_running() {
+  local peer state
+  for peer in "${GAMES_VMS[@]}"; do
+    [ "$peer" = "$DOMAIN" ] && continue
+    state=$(virsh -c qemu:///system domstate "$peer" 2>/dev/null | tr -d '\r' || true)
+    if [ "$state" = "executando" ] || [ "$state" = "running" ]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+case "$OP" in
+  prepare)
+    if peer_running; then
+      logger -t libvirt-hook-games "outra VM já está usando a Games; abortando $DOMAIN"
+      exit 1
+    fi
+    systemctl stop "$A1" "$A2" >/dev/null 2>&1 || true
+    if mountpoint -q "$GAMES"; then
+      if ! umount -R "$GAMES"; then
+        logger -t libvirt-hook-games "falha ao desmontar $GAMES (em uso?); abortando VM"
+        systemctl start "$A1" "$A2" >/dev/null 2>&1 || true
+        exit 1
+      fi
+      logger -t libvirt-hook-games "Games desmontada no host para iniciar $DOMAIN"
+    fi
+    ;;
+  stopped|release)
+    if ! mountpoint -q "$GAMES"; then
+      if ! peer_running; then
+        mount "$GAMES" >/dev/null 2>&1 \
+          && logger -t libvirt-hook-games "Games remontada no host após parar $DOMAIN" \
+          || logger -t libvirt-hook-games "não consegui remontar $GAMES após parar $DOMAIN"
+      fi
+    fi
+    systemctl start "$A1" "$A2" >/dev/null 2>&1 || true
+    ;;
+esac
+exit 0

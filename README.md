@@ -302,7 +302,12 @@ que roda na VM `bazzite-kvm` (NAT libvirt `192.168.122.91`) em **qualquer
 endereço local do host** — Wi-Fi, Ethernet, Tailscale e loopback:
 
 - instala `/etc/sunshine-dnat.nft`, `/usr/local/sbin/sunshine-dnat.sh` e a unit
-  `sunshine-dnat.service` (systemd, habilitada no boot);
+  `sunshine-dnat.service` **desabilitada no boot**;
+- instala o hook `/etc/libvirt/hooks/qemu` (Games + Sunshine): o hook liga o
+  `sunshine-dnat.service` no evento `started` da `bazzite-kvm` e desliga/limpa
+  as regras em `stopped/release`. Assim, com a VM desligada não há DNAT ativo
+  e o Sunshine do próprio Kubuntu funciona sem parar serviço manualmente; ao
+  iniciar a Bazzite o DNAT entra sozinho;
 - regras nftables na tabela `ip sunshine_dnat` (hooks `prerouting` e `output`):
   DNAT dos TCP `47984,47989,47990,48010` e UDP `47998-48010` para
   `192.168.122.91`, apenas quando o destino é um IP local do host

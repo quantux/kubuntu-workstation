@@ -4,3 +4,4 @@
     name: sunshine-dnat
     state: restarted
     daemon_reload: true
+  when: sunshine_dnat_state | default('stopped') == 'started'

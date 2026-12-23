@@ -1,6 +1,9 @@
 ---
 # Port forwarding/DNAT do Sunshine (Bazzite VM na rede NAT do libvirt) para
 # todos os enderecos locais do host (Wi-Fi, Ethernet, Tailscale, loopback).
+# O sunshine-dnat.service fica desabilitado no boot; o hook do libvirt liga
+# quando a bazzite-kvm inicia e desliga (limpando regras) quando ela para,
+# deixando o Sunshine do host funcionar com a VM desligada sem intervencao.
 - name: Instalar pacote nftables
   ansible.builtin.apt:
     name: nftables
@@ -33,6 +36,14 @@
     mode: "0644"
   notify: Reiniciar sunshine-dnat
 
+- name: Instalar hook qemu do libvirt (Games + Sunshine)
+  ansible.builtin.copy:
+    src: qemu-hook
+    dest: /etc/libvirt/hooks/qemu
+    owner: root
+    group: root
+    mode: "0755"
+
 - name: Ler XML da rede default do libvirt
   ansible.builtin.command:
     argv:
@@ -58,16 +69,28 @@
     - sunshine_net_xml.rc == 0
     - sunshine_dnat_vm_mac not in sunshine_net_xml.stdout
 
-- name: Habilitar e iniciar sunshine-dnat.service
-  ansible.builtin.systemd_service:
-    name: sunshine-dnat
-    enabled: true
-    state: started
-    daemon_reload: true
-
-- name: Aplicar regras nftables do sunshine-dnat
+- name: Ler estado da bazzite-kvm no libvirt
   ansible.builtin.command:
     argv:
-      - /usr/local/sbin/sunshine-dnat.sh
-      - apply
+      - virsh
+      - -c
+      - qemu:///system
+      - domstate
+      - "{{ sunshine_dnat_vm_name }}"
+  register: sunshine_vm_state
   changed_when: false
+  failed_when: false
+
+- name: Definir estado desejado do sunshine-dnat
+  ansible.builtin.set_fact:
+    sunshine_dnat_state: >-
+      {{ 'started' if (sunshine_vm_state.rc == 0 and
+         (sunshine_vm_state.stdout | trim) in ['executando', 'running'])
+         else 'stopped' }}
+
+- name: Configurar sunshine-dnat.service (boot desabilitado; hook controla)
+  ansible.builtin.systemd_service:
+    name: sunshine-dnat
+    enabled: false
+    state: "{{ sunshine_dnat_state }}"
+    daemon_reload: true
