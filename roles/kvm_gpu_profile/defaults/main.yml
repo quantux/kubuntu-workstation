@@ -16,6 +16,7 @@ kubuntu_kvm_packages:
   - swtpm-tools
   - python3-gi
   - bridge-utils
+  - acl
 
 # IDs PCI da GPU passada (RTX 4050 Laptop + áudio HDMI) e módulos que não devem
 # carregar no boot VFIO.

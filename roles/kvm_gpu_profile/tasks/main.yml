@@ -11,6 +11,52 @@
     update_cache: true
     cache_valid_time: 3600
 
+- name: Corrigir dono/permissões do estado do libvirt restaurado
+  ansible.builtin.shell: |
+    set -euo pipefail
+    [ -d /var/lib/libvirt ] || exit 0
+    chown root:root /var/lib/libvirt
+    chmod 0755 /var/lib/libvirt
+    if getent passwd libvirt-qemu >/dev/null 2>&1 && getent group kvm >/dev/null 2>&1; then
+      if [ -d /var/lib/libvirt/qemu ]; then
+        chown libvirt-qemu:kvm /var/lib/libvirt/qemu
+        chmod 0750 /var/lib/libvirt/qemu
+      fi
+      for d in checkpoint dump nvram ram save snapshot; do
+        if [ -d "/var/lib/libvirt/qemu/$d" ]; then
+          chown libvirt-qemu:kvm "/var/lib/libvirt/qemu/$d"
+          chmod 0755 "/var/lib/libvirt/qemu/$d"
+        fi
+      done
+    fi
+    if [ -d /var/lib/libvirt/qemu/snapshot ]; then
+      find /var/lib/libvirt/qemu/snapshot -mindepth 1 -type d \
+        -exec chown root:root {} \; -exec chmod 0755 {} \;
+      find /var/lib/libvirt/qemu/snapshot -type f \
+        -exec chown root:root {} \; -exec chmod 0600 {} \;
+    fi
+    if [ -d /var/lib/libvirt/swtpm ]; then
+      chown root:root /var/lib/libvirt/swtpm
+      chmod 0711 /var/lib/libvirt/swtpm
+      find /var/lib/libvirt/swtpm -mindepth 1 -maxdepth 1 -type d \
+        -exec chown root:root {} \; -exec chmod 0711 {} \;
+      if getent passwd swtpm >/dev/null 2>&1 && getent group swtpm >/dev/null 2>&1; then
+        find /var/lib/libvirt/swtpm -type d -name tpm2 \
+          -exec chown swtpm:swtpm {} \; -exec chmod 0700 {} \;
+        find /var/lib/libvirt/swtpm -type f ! -name .lock \
+          -exec chown swtpm:swtpm {} \; -exec chmod 0600 {} \;
+        find /var/lib/libvirt/swtpm -type f -name .lock \
+          -exec chown swtpm:swtpm {} \; -exec chmod 0640 {} \;
+      fi
+    fi
+    if [ -d /var/lib/libvirt/dnsmasq ]; then
+      chown root:root /var/lib/libvirt/dnsmasq
+      chmod 0755 /var/lib/libvirt/dnsmasq
+    fi
+  args:
+    executable: /bin/bash
+  changed_when: false
+
 - name: Descobrir grupos kvm/libvirt existentes
   ansible.builtin.shell: |
     set -e
@@ -28,6 +74,11 @@
     groups: "{{ kubuntu_kvm_groups.stdout_lines }}"
     append: true
   when: kubuntu_kvm_groups.stdout_lines | length > 0
+
+- name: Permitir que o libvirt-qemu atravesse o home do usuário
+  ansible.builtin.command:
+    argv: [setfacl, -m, "u:libvirt-qemu:x", "{{ kubuntu_home }}"]
+  changed_when: false
 
 - name: Habilitar e iniciar o libvirtd
   ansible.builtin.systemd:
@@ -78,6 +129,7 @@
     cmd: findmnt -n -o SOURCE /
   register: kubuntu_vfio_root_raw
   changed_when: false
+  check_mode: false
 
 - name: Descobrir o UUID da partição de /boot
   ansible.builtin.shell: |
@@ -88,6 +140,7 @@
     executable: /bin/bash
   register: kubuntu_vfio_boot_uuid_raw
   changed_when: false
+  check_mode: false
 
 - name: Ler o cmdline padrão do GRUB
   ansible.builtin.shell: |
@@ -97,6 +150,7 @@
     executable: /bin/bash
   register: kubuntu_vfio_cmdline_raw
   changed_when: false
+  check_mode: false
 
 - name: Guardar os dados do entry VFIO
   ansible.builtin.set_fact:
@@ -126,6 +180,58 @@
   ansible.builtin.command:
     cmd: update-grub
   when: kubuntu_vfio_grub_custom.changed | bool
+
+- name: Verificar se há VMs restauradas em workspace/kvm
+  ansible.builtin.stat:
+    path: "{{ kubuntu_home }}/workspace/kvm"
+  register: kubuntu_kvm_dir
+
+- name: Descobrir discos/NVRAM das VMs restauradas
+  ansible.builtin.find:
+    paths: "{{ kubuntu_home }}/workspace/kvm"
+    recurse: true
+    patterns:
+      - "*.qcow2"
+      - "*.snapshot*"
+      - "*_VARS.fd"
+  register: kubuntu_kvm_data_files
+  when: kubuntu_kvm_dir.stat.exists and kubuntu_kvm_dir.stat.isdir
+
+- name: Garantir dono/permissões dos discos/NVRAM restaurados
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    owner: libvirt-qemu
+    group: kvm
+    mode: "0600"
+  loop: "{{ kubuntu_kvm_data_files.files | default([]) }}"
+  loop_control:
+    label: "{{ item.path }}"
+  when: (kubuntu_kvm_data_files.files | default([])) | length > 0
+
+- name: Descobrir definições XML das VMs restauradas
+  ansible.builtin.find:
+    paths: "{{ kubuntu_home }}/workspace/kvm"
+    recurse: true
+    patterns: "*.xml"
+  register: kubuntu_kvm_xml_files
+  when: kubuntu_kvm_dir.stat.exists and kubuntu_kvm_dir.stat.isdir
+
+- name: Garantir definições das VMs restauradas no libvirt
+  ansible.builtin.shell: |
+    set -eu
+    for xml in {{ (kubuntu_kvm_xml_files.files | default([])) | map(attribute='path') | map('quote') | join(' ') }}; do
+      name="$(basename "$xml" .xml)"
+      if virsh -c qemu:///system dominfo "$name" >/dev/null 2>&1; then
+        continue
+      fi
+      virsh -c qemu:///system define "$xml" >/dev/null
+      echo "defined:$name"
+    done
+  args:
+    executable: /bin/bash
+  register: kubuntu_kvm_define_out
+  changed_when: "'defined:' in kubuntu_kvm_define_out.stdout"
+  when: (kubuntu_kvm_xml_files.files | default([])) | length > 0
 
 - name: Instalar o script vm-gpu-profile
   ansible.builtin.copy:

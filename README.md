@@ -295,3 +295,31 @@ Uso após reinstalar:
 Depois faça logout/login (para valer o grupo `libvirt`) e reinicie para testar
 os dois entries do GRUB. As VMs (`qcow2`, NVRAM e definições) continuam sendo
 restauradas/manuseadas à parte em `~/workspace/kvm/<nome-da-vm>/`.
+
+## Backup/restore das VMs libvirt (KVM)
+
+O backup (`./run.sh backup` / `backup.yml` / `backup.sh`) inclui, além da home:
+- `~/workspace/kvm/` (qcow2, overlays, NVRAM, XMLs e READMEs das VMs);
+- `/etc/libvirt/` (XML canônico dos domínios e redes);
+- `/var/lib/libvirt/` (metadados de snapshots, estado do vTPM/swtpm, dnsmasq);
+- `/etc/vm-gpu-profile/`, `/usr/local/sbin/vm-gpu-profile.sh` e
+  `vm-gpu-profile.service`.
+
+As VMs libvirt em execução são **desligadas graciosamente** antes do restic e
+religadas no fim (como os containers Docker). Voláteis de
+`/var/lib/libvirt/qemu/{domain-*,ram,save,dump,checkpoint}` e
+`dnsmasq/*.{status,leases}` são sempre excluídos.
+
+No restore (`./run.sh` com `KUBUNTU_RESTORE=s`), o restic devolve home +
+`/etc/libvirt` + `/var/lib/libvirt`. Depois a role `kvm_gpu_profile`:
+1. corrige donos/permissões de `/var/lib/libvirt` (libvirt-qemu/kvm, swtpm,
+   snapshot metadata);
+2. aplica ACL `u:libvirt-qemu:x` no home e garante dono/permissão dos arquivos
+   `*.qcow2`, `*.snapshot*` e `*_VARS.fd` em `~/workspace/kvm`;
+3. faz `virsh define` das VMs restauradas que ainda não estejam definidas;
+4. instala/reinicia o `vm-gpu-profile`, que ajusta os hostdev da GPU conforme o
+   entry do GRUB (normal × VFIO) e recria rede/GRUB/initramfs VFIO.
+
+Requisitos: backup com as VMs desligadas (o playbook já desliga/religa), mesmo
+caminho de home (`/home/mths/workspace/kvm`) no restore e backup externo
+criptografado (os qcow2 contêm contas/tokens/saves).

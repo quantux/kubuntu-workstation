@@ -89,6 +89,32 @@ sync
 echo "Parando containers com docker compose..."
 docker compose -f "$USER_HOME/.custom/docker-apps/docker-compose.yml" down
 
+# Descobre e desliga VMs libvirt para o backup ficar consistente
+RUNNING_VMS=()
+if command -v virsh >/dev/null 2>&1; then
+    mapfile -t RUNNING_VMS < <(virsh -c qemu:///system list --name 2>/dev/null | tr -d '\r' | sed '/^$/d')
+fi
+if [ "${#RUNNING_VMS[@]}" -gt 0 ]; then
+    echo "Desligando VMs libvirt: ${RUNNING_VMS[*]}"
+    for vm in "${RUNNING_VMS[@]}"; do
+        virsh -c qemu:///system shutdown "$vm" >/dev/null 2>&1 || true
+    done
+    for i in $(seq 1 60); do
+        running="$(virsh -c qemu:///system list --name 2>/dev/null | tr -d '\r' || true)"
+        remaining=0
+        for vm in "${RUNNING_VMS[@]}"; do
+            if printf '%s\n' "$running" | grep -Fxq "$vm"; then
+                remaining=1
+            fi
+        done
+        [ "$remaining" -eq 0 ] && break
+        sleep 2
+    done
+    if [ "$remaining" -ne 0 ]; then
+        echo "⚠️  Timeout esperando as VMs desligarem; o backup pode ficar inconsistente." >&2
+    fi
+fi
+
 # Caminhos de sistema que fazem parte da configuração "fora da home"
 # (defaults globais do KDE, login/sessão do SDDM, teclado, /etc/environment,
 # machine-id e estado do Tailscale).
@@ -105,6 +131,11 @@ SYSTEM_PATHS=(
     /etc/environment
     /etc/machine-id
     /var/lib/tailscale
+    /etc/libvirt
+    /var/lib/libvirt
+    /etc/vm-gpu-profile
+    /usr/local/sbin/vm-gpu-profile.sh
+    /etc/systemd/system/vm-gpu-profile.service
 )
 BACKUP_PATHS=("$USER_HOME")
 for p in "${SYSTEM_PATHS[@]}"; do
@@ -176,13 +207,33 @@ if [ "${#GIT_EXCLUDES[@]}" -gt 0 ]; then
     echo "Excluindo ${#GIT_EXCLUDES[@]} caminho(s) ignorado(s) pelo git em $WORKSPACE_DIR."
 fi
 
+# Voláteis do libvirt: nunca entram no backup (runtime/sockets/locks).
+LIBVIRT_EXCLUDES=(
+    --exclude=/var/lib/libvirt/qemu/domain-*
+    --exclude=/var/lib/libvirt/qemu/ram
+    --exclude=/var/lib/libvirt/qemu/save
+    --exclude=/var/lib/libvirt/qemu/dump
+    --exclude=/var/lib/libvirt/qemu/checkpoint
+    --exclude=/var/lib/libvirt/dnsmasq/*.status
+    --exclude=/var/lib/libvirt/dnsmasq/*.leases
+)
+
 # Executa o backup com restic
 echo "Iniciando backup com Restic no repositório: $RESTIC_REPO"
 restic -r "$RESTIC_REPO" backup "${BACKUP_PATHS[@]}" --exclude-file="$EXCLUDE_FILE" \
-    "${GIT_EXCLUDES[@]}" -vv --tag mths --tag kubuntu
+    "${LIBVIRT_EXCLUDES[@]}" "${GIT_EXCLUDES[@]}" -vv --tag mths --tag kubuntu
 
 # Depois do backup, sobe os containers novamente
 echo "Subindo containers com docker compose..."
 docker compose -f "$USER_HOME/.custom/docker-apps/docker-compose.yml" up -d stirling-pdf ollama
+
+# E religa as VMs que estavam rodando
+if [ "${#RUNNING_VMS[@]}" -gt 0 ]; then
+    echo "Religando VMs libvirt: ${RUNNING_VMS[*]}"
+    for vm in "${RUNNING_VMS[@]}"; do
+        virsh -c qemu:///system start "$vm" >/dev/null 2>&1 || \
+            echo "⚠️  Não foi possível religar a VM $vm." >&2
+    done
+fi
 
 echo "Backup concluído com sucesso!"

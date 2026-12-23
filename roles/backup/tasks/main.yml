@@ -101,8 +101,50 @@
   failed_when: false
   when: kubuntu_backup_compose.stat.exists
 
-- name: Fazer o backup e religar os containers
+- name: Descobrir VMs libvirt em execução
+  ansible.builtin.shell: |
+    set -euo pipefail
+    if command -v virsh >/dev/null 2>&1; then
+      virsh -c qemu:///system list --name 2>/dev/null | tr -d '\r' | sed '/^$/d' || true
+    fi
+  args:
+    executable: /bin/bash
+  register: kubuntu_backup_vms_raw
+  changed_when: false
+  check_mode: false
+
+- name: Guardar a lista de VMs em execução
+  ansible.builtin.set_fact:
+    kubuntu_backup_vms: >-
+      {{ (kubuntu_backup_vms_raw.stdout_lines | default([]))
+         | map('trim') | select | list }}
+
+- name: Fazer o backup e religar os containers/VMs
   block:
+    - name: Desligar as VMs libvirt para backup consistente
+      ansible.builtin.shell: |
+        set -euo pipefail
+        VMS=({{ kubuntu_backup_vms | map('quote') | join(' ') }})
+        for vm in "${VMS[@]}"; do
+          virsh -c qemu:///system shutdown "$vm" >/dev/null 2>&1 || true
+        done
+        for i in $(seq 1 60); do
+          running="$(virsh -c qemu:///system list --name 2>/dev/null | tr -d '\r' || true)"
+          remaining=0
+          for vm in "${VMS[@]}"; do
+            if printf '%s\n' "$running" | grep -Fxq "$vm"; then
+              remaining=1
+            fi
+          done
+          [ "$remaining" -eq 0 ] && exit 0
+          sleep 2
+        done
+        echo "Timeout aguardando as VMs desligarem: {{ kubuntu_backup_vms | join(', ') }}" >&2
+        exit 1
+      args:
+        executable: /bin/bash
+      when: kubuntu_backup_vms | length > 0
+
     - name: Executar o restic backup
       ansible.builtin.shell: |
         set -euo pipefail
@@ -110,9 +152,23 @@
         BACKUP_PATHS=("{{ kubuntu_home }}")
         for p in /etc/xdg /etc/sddm.conf /etc/sddm.conf.d \
                  /etc/default/keyboard /etc/environment /etc/machine-id \
-                 /var/lib/tailscale; do
+                 /var/lib/tailscale \
+                 /etc/libvirt /var/lib/libvirt \
+                 /etc/vm-gpu-profile /usr/local/sbin/vm-gpu-profile.sh \
+                 /etc/systemd/system/vm-gpu-profile.service; do
           [ -e "$p" ] && BACKUP_PATHS+=("$p")
         done
+
+        # Voláteis do libvirt: nunca entram no backup (runtime/sockets/locks).
+        LIBVIRT_EXCLUDES=(
+          --exclude=/var/lib/libvirt/qemu/domain-*
+          --exclude=/var/lib/libvirt/qemu/ram
+          --exclude=/var/lib/libvirt/qemu/save
+          --exclude=/var/lib/libvirt/qemu/dump
+          --exclude=/var/lib/libvirt/qemu/checkpoint
+          --exclude=/var/lib/libvirt/dnsmasq/*.status
+          --exclude=/var/lib/libvirt/dnsmasq/*.leases
+        )
 
         # --- Exclusões automáticas dos .gitignore dos projetos em ~/workspace ---
         WORKSPACE_DIR="{{ kubuntu_home }}/workspace"
@@ -173,7 +229,7 @@
         echo "Iniciando backup com Restic no repositório: {{ kubuntu_restic_repo }}"
         restic -r "{{ kubuntu_restic_repo }}" backup "${BACKUP_PATHS[@]}" \
           --exclude-file="{{ kubuntu_backup_exclude_file }}" \
-          "${GIT_EXCLUDES[@]}" -vv \
+          "${LIBVIRT_EXCLUDES[@]}" "${GIT_EXCLUDES[@]}" -vv \
           --tag "{{ kubuntu_restic_tag }}" --tag kubuntu
       args:
         executable: /bin/bash
@@ -186,6 +242,14 @@
       changed_when: true
       failed_when: false
       when: kubuntu_backup_compose.stat.exists
+
+    - name: Religar as VMs libvirt após o backup
+      ansible.builtin.command:
+        argv: [virsh, -c, qemu:///system, start, "{{ item }}"]
+      loop: "{{ kubuntu_backup_vms | default([]) }}"
+      changed_when: true
+      failed_when: false
+      when: kubuntu_backup_vms | default([]) | length > 0
 
 - name: Backup concluído
   ansible.builtin.debug:
