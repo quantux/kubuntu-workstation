@@ -34,6 +34,7 @@ for vm in "${VMS[@]}"; do
 import sys
 import xml.etree.ElementTree as ET
 
+ET.register_namespace('qemu', 'http://libvirt.org/schemas/domain/qemu/1.0')
 tree = ET.parse(sys.argv[1])
 root = tree.getroot()
 devices = root.find('devices')
