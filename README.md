@@ -283,9 +283,11 @@ A role `kvm_gpu_profile` (tags `kvm,kvm_gpu_profile,libvirt,vfio,gpu,vm`) config
   hostdevs em `/etc/vm-gpu-profile/` (managed=no).
 
 No boot o serviço lê o cmdline:
-- **entry normal** → remove os `<hostdev>` das VMs (`win11-secure-kvm` e
-  `win11-insecure-kvm`): NVIDIA fica no host e as VMs usam QXL;
-- **entry VFIO** → re-anexa GPU+áudio nas duas VMs (só uma usa a GPU por vez).
+- **entry normal** → remove os `<hostdev>` das VMs (`win11-secure-kvm`,
+  `win11-insecure-kvm` e `bazzite-kvm`): NVIDIA fica no host e as VMs usam QXL;
+- **entry VFIO** → re-anexa GPU+áudio nas três VMs (`managed='no'`; só uma usa a
+  GPU por vez). A `bazzite-kvm` inicia sem GPU no boot normal (QXL) sem tentar
+  desanexar a NVIDIA do host.
 
 Uso após reinstalar:
 ```bash

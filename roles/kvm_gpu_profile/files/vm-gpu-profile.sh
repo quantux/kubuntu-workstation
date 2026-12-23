@@ -6,7 +6,7 @@ set -euo pipefail
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 LOG_TAG=vm-gpu-profile
-VMS=(win11-secure-kvm win11-insecure-kvm)
+VMS=(win11-secure-kvm win11-insecure-kvm bazzite-kvm)
 GPU_DIR=/etc/vm-gpu-profile
 
 MODE=host
