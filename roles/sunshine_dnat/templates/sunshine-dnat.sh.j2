@@ -1,0 +1,46 @@
+#!/bin/bash
+# DNAT dos portos do Sunshine (Bazzite VM no NAT do libvirt) para qualquer
+# endereco local do host (Wi-Fi, Ethernet, Tailscale, loopback da maquina).
+# O filtro FORWARD e liberado numa chain propria no topo (o reject do
+# LIBVIRT_FWI/FWO do libvirt roda depois e nao pode ser sobreposto por nft).
+set -euo pipefail
+
+NFT_FILE=/etc/sunshine-dnat.nft
+VM_IP="{{ sunshine_dnat_vm_ip }}"
+TCP_PORTS="{{ sunshine_dnat_tcp_ports | join(',') }}"
+UDP_PORTS="{{ sunshine_dnat_udp_ports | replace('-', ':') }}"
+IPT_CHAIN=SUNSHINE_FORWARD
+
+apply() {
+  sysctl -qw net.ipv4.ip_forward=1 2>/dev/null || true
+  nft delete table ip sunshine_dnat 2>/dev/null || true
+  nft -f "$NFT_FILE"
+
+  iptables -N "$IPT_CHAIN" 2>/dev/null || true
+  iptables -F "$IPT_CHAIN"
+  iptables -A "$IPT_CHAIN" -o virbr0 -d "$VM_IP" -p tcp -m multiport --dports "$TCP_PORTS" -j ACCEPT
+  iptables -A "$IPT_CHAIN" -o virbr0 -d "$VM_IP" -p udp --dport "$UDP_PORTS" -j ACCEPT
+  iptables -A "$IPT_CHAIN" -i virbr0 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+  while iptables -C FORWARD -j "$IPT_CHAIN" 2>/dev/null; do
+    iptables -D FORWARD -j "$IPT_CHAIN"
+  done
+  iptables -I FORWARD 1 -j "$IPT_CHAIN"
+}
+
+clear() {
+  nft delete table ip sunshine_dnat 2>/dev/null || true
+  while iptables -C FORWARD -j "$IPT_CHAIN" 2>/dev/null; do
+    iptables -D FORWARD -j "$IPT_CHAIN"
+  done
+  iptables -F "$IPT_CHAIN" 2>/dev/null || true
+  iptables -X "$IPT_CHAIN" 2>/dev/null || true
+}
+
+case "${1:-apply}" in
+  apply) apply ;;
+  clear) clear ;;
+  *)
+    echo "Usage: $0 {apply|clear}" >&2
+    exit 2
+    ;;
+esac

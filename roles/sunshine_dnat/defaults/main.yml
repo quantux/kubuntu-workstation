@@ -1,0 +1,14 @@
+---
+# DNAT dos portos do Sunshine (rodando na Bazzite VM) para qualquer
+# endereco local do host: Wi-Fi, Ethernet, Tailscale e loopback da maquina.
+sunshine_dnat_vm_network: default
+sunshine_dnat_vm_name: bazzite-kvm
+sunshine_dnat_vm_ip: 192.168.122.91
+sunshine_dnat_vm_mac: "52:54:00:7c:7c:e2"
+sunshine_dnat_vm_subnet: 192.168.122.0/24
+sunshine_dnat_tcp_ports:
+  - 47984
+  - 47989
+  - 47990
+  - 48010
+sunshine_dnat_udp_ports: "47998-48010"

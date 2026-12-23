@@ -155,7 +155,9 @@
                  /var/lib/tailscale \
                  /etc/libvirt /var/lib/libvirt \
                  /etc/vm-gpu-profile /usr/local/sbin/vm-gpu-profile.sh \
-                 /etc/systemd/system/vm-gpu-profile.service; do
+                 /etc/systemd/system/vm-gpu-profile.service \
+                 /etc/sunshine-dnat.nft /usr/local/sbin/sunshine-dnat.sh \
+                 /etc/systemd/system/sunshine-dnat.service; do
           [ -e "$p" ] && BACKUP_PATHS+=("$p")
         done
 

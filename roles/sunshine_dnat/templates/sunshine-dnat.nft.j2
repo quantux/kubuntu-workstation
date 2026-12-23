@@ -1,0 +1,12 @@
+table ip sunshine_dnat {
+  chain prerouting {
+    type nat hook prerouting priority -110; policy accept;
+    fib daddr type local ip saddr != {{ sunshine_dnat_vm_subnet }} meta l4proto tcp tcp dport { {{ sunshine_dnat_tcp_ports | join(', ') }} } dnat ip to {{ sunshine_dnat_vm_ip }}
+    fib daddr type local ip saddr != {{ sunshine_dnat_vm_subnet }} meta l4proto udp udp dport {{ sunshine_dnat_udp_ports }} dnat ip to {{ sunshine_dnat_vm_ip }}
+  }
+  chain output {
+    type nat hook output priority -110; policy accept;
+    fib daddr type local meta l4proto tcp tcp dport { {{ sunshine_dnat_tcp_ports | join(', ') }} } dnat ip to {{ sunshine_dnat_vm_ip }}
+    fib daddr type local meta l4proto udp udp dport {{ sunshine_dnat_udp_ports }} dnat ip to {{ sunshine_dnat_vm_ip }}
+  }
+}

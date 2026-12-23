@@ -136,6 +136,9 @@ SYSTEM_PATHS=(
     /etc/vm-gpu-profile
     /usr/local/sbin/vm-gpu-profile.sh
     /etc/systemd/system/vm-gpu-profile.service
+    /etc/sunshine-dnat.nft
+    /usr/local/sbin/sunshine-dnat.sh
+    /etc/systemd/system/sunshine-dnat.service
 )
 BACKUP_PATHS=("$USER_HOME")
 for p in "${SYSTEM_PATHS[@]}"; do

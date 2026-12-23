@@ -294,6 +294,31 @@ Uso após reinstalar:
 ./run.sh tags kvm_gpu_profile
 # ou no play completo: ./run.sh
 ```
+
+## Sunshine na Bazzite: DNAT para todas as interfaces (`sunshine_dnat`)
+
+A role `sunshine_dnat` (tags `sunshine,sunshine_dnat,nat`) expõe o Sunshine
+que roda na VM `bazzite-kvm` (NAT libvirt `192.168.122.91`) em **qualquer
+endereço local do host** — Wi-Fi, Ethernet, Tailscale e loopback:
+
+- instala `/etc/sunshine-dnat.nft`, `/usr/local/sbin/sunshine-dnat.sh` e a unit
+  `sunshine-dnat.service` (systemd, habilitada no boot);
+- regras nftables na tabela `ip sunshine_dnat` (hooks `prerouting` e `output`):
+  DNAT dos TCP `47984,47989,47990,48010` e UDP `47998-48010` para
+  `192.168.122.91`, apenas quando o destino é um IP local do host
+  (`fib daddr type local`) e fora da própria rede `192.168.122.0/24`;
+- chain `SUNSHINE_FORWARD` no topo do `FORWARD` do iptables (via
+  `/usr/local/sbin/sunshine-dnat.sh`): libera as conexões novas para o
+  Sunshine na VM e o retorno `ESTABLISHED,RELATED` da `virbr0` antes do
+  `reject` das chains `LIBVIRT_FWI/FWO` do libvirt;
+- reserva o DHCP do libvirt `mac 52:54:00:7c:7c:e2` →
+  `192.168.122.91` para a Bazzite;
+- variáveis em `roles/sunshine_dnat/defaults/main.yml`.
+
+Teste: `https://192.168.1.3:47990` (Web UI), `https://100.123.8.18:47990`
+(Tailscale) e `https://192.168.122.91:47990` devem responder igualmente.
+`/etc/sunshine-dnat.nft`, `/usr/local/sbin/sunshine-dnat.sh` e
+`/etc/systemd/system/sunshine-dnat.service` também entram no backup/restore.
 Depois faça logout/login (para valer o grupo `libvirt`) e reinicie para testar
 os dois entries do GRUB. As VMs (`qcow2`, NVRAM e definições) continuam sendo
 restauradas/manuseadas à parte em `~/workspace/kvm/<nome-da-vm>/`.

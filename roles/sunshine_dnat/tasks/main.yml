@@ -1,0 +1,73 @@
+---
+# Port forwarding/DNAT do Sunshine (Bazzite VM na rede NAT do libvirt) para
+# todos os enderecos locais do host (Wi-Fi, Ethernet, Tailscale, loopback).
+- name: Instalar pacote nftables
+  ansible.builtin.apt:
+    name: nftables
+    state: present
+
+- name: Instalar script sunshine-dnat
+  ansible.builtin.template:
+    src: sunshine-dnat.sh.j2
+    dest: /usr/local/sbin/sunshine-dnat.sh
+    owner: root
+    group: root
+    mode: "0755"
+  notify: Reiniciar sunshine-dnat
+
+- name: Instalar regras nftables do sunshine-dnat
+  ansible.builtin.template:
+    src: sunshine-dnat.nft.j2
+    dest: /etc/sunshine-dnat.nft
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reiniciar sunshine-dnat
+
+- name: Instalar unit sunshine-dnat.service
+  ansible.builtin.copy:
+    src: sunshine-dnat.service
+    dest: /etc/systemd/system/sunshine-dnat.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reiniciar sunshine-dnat
+
+- name: Ler XML da rede default do libvirt
+  ansible.builtin.command:
+    argv:
+      - virsh
+      - net-dumpxml
+      - "{{ sunshine_dnat_vm_network }}"
+  register: sunshine_net_xml
+  changed_when: false
+  failed_when: false
+
+- name: Reservar IP da Bazzite no DHCP do libvirt
+  ansible.builtin.command:
+    argv:
+      - virsh
+      - net-update
+      - "{{ sunshine_dnat_vm_network }}"
+      - add
+      - ip-dhcp-host
+      - "<host mac='{{ sunshine_dnat_vm_mac }}' name='{{ sunshine_dnat_vm_name }}' ip='{{ sunshine_dnat_vm_ip }}'/>"
+      - --live
+      - --config
+  when:
+    - sunshine_net_xml.rc == 0
+    - sunshine_dnat_vm_mac not in sunshine_net_xml.stdout
+
+- name: Habilitar e iniciar sunshine-dnat.service
+  ansible.builtin.systemd_service:
+    name: sunshine-dnat
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: Aplicar regras nftables do sunshine-dnat
+  ansible.builtin.command:
+    argv:
+      - /usr/local/sbin/sunshine-dnat.sh
+      - apply
+  changed_when: false

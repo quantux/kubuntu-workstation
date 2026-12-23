@@ -1,0 +1,14 @@
+[Unit]
+Description=DNAT Sunshine ports to Bazzite VM on all host interfaces
+Wants=network-online.target
+After=network-online.target libvirtd.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/sunshine-dnat.sh apply
+ExecReload=/usr/local/sbin/sunshine-dnat.sh apply
+ExecStop=/usr/local/sbin/sunshine-dnat.sh clear
+
+[Install]
+WantedBy=multi-user.target
