@@ -75,9 +75,15 @@
     append: true
   when: kubuntu_kvm_groups.stdout_lines | length > 0
 
-- name: Permitir que o libvirt-qemu atravesse o home do usuário
-  ansible.builtin.command:
-    argv: [setfacl, -m, "u:libvirt-qemu:x", "{{ kubuntu_home }}"]
+- name: Permitir que o libvirt-qemu atravesse o home e o diretório das VMs
+  ansible.builtin.shell: |
+    set -eu
+    setfacl -m u:libvirt-qemu:x "{{ kubuntu_home }}"
+    for d in "{{ kubuntu_home }}/custom" "{{ kubuntu_vm_dir }}"; do
+      [ -d "$d" ] && setfacl -m u:libvirt-qemu:x "$d"
+    done
+  args:
+    executable: /bin/bash
   changed_when: false
 
 - name: Habilitar e iniciar o libvirtd
@@ -181,14 +187,14 @@
     cmd: update-grub
   when: kubuntu_vfio_grub_custom.changed | bool
 
-- name: Verificar se há VMs restauradas em workspace/kvm
+- name: Verificar se há VMs restauradas em custom/VMs
   ansible.builtin.stat:
-    path: "{{ kubuntu_home }}/workspace/kvm"
+    path: "{{ kubuntu_vm_dir }}"
   register: kubuntu_kvm_dir
 
 - name: Descobrir discos/NVRAM das VMs restauradas
   ansible.builtin.find:
-    paths: "{{ kubuntu_home }}/workspace/kvm"
+    paths: "{{ kubuntu_vm_dir }}"
     recurse: true
     patterns:
       - "*.qcow2"
@@ -210,7 +216,7 @@
 
 - name: Descobrir definições XML das VMs restauradas
   ansible.builtin.find:
-    paths: "{{ kubuntu_home }}/workspace/kvm"
+    paths: "{{ kubuntu_vm_dir }}"
     recurse: true
     patterns: "*.xml"
   register: kubuntu_kvm_xml_files
