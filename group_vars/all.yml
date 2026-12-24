@@ -9,9 +9,8 @@ kubuntu_restic_tag: mths
 kubuntu_restore_keep_repo: true
 
 # Diretório das VMs KVM/libvirt. Precisa ser um caminho NÃO oculto:
-# o AppArmor do libvirt (virt-aa-helper) bloqueia @{HOME}/.*; por isso o
-# caminho real é ~/custom/VMs (com ~/.custom/VMs apontando para ele).
-kubuntu_vm_dir: "{{ kubuntu_home }}/custom/VMs"
+# o AppArmor do libvirt (virt-aa-helper) bloqueia @{HOME}/.*.
+kubuntu_vm_dir: "{{ kubuntu_home }}/VMs"
 
 # Caminho do compose com os containers do dia a dia.
 kubuntu_docker_compose: "{{ kubuntu_home }}/.custom/docker-apps/docker-compose.yml"

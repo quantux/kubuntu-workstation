@@ -326,12 +326,12 @@ Teste: `https://192.168.1.3:47990` (Web UI), `https://100.123.8.18:47990`
 `/etc/systemd/system/sunshine-dnat.service` também entram no backup/restore.
 Depois faça logout/login (para valer o grupo `libvirt`) e reinicie para testar
 os dois entries do GRUB. As VMs (`qcow2`, NVRAM e definições) continuam sendo
-restauradas/manuseadas à parte em `~/custom/VMs/<nome-da-vm>/`.
+restauradas/manuseadas à parte em `~/VMs/<nome-da-vm>/`.
 
 ## Backup/restore das VMs libvirt (KVM)
 
 O backup (`./run.sh backup` / `backup.yml` / `backup.sh`) inclui, além da home:
-- `~/custom/VMs/` (qcow2, overlays, NVRAM, XMLs e READMEs das VMs; caminho real não oculto porque o AppArmor do libvirt bloqueia `@{HOME}/.*`; `~/.custom/VMs` é symlink de conveniência e os overlays qcow2 usam backing file relativo, deixando cada pasta de VM autocontida);
+- `~/VMs/` (qcow2, overlays, NVRAM, XMLs e READMEs das VMs; caminho real não oculto porque o AppArmor do libvirt bloqueia `@{HOME}/.*`; a pasta fica em caminho não oculto e os overlays qcow2 usam backing file relativo, deixando cada pasta de VM autocontida);
 - `/etc/libvirt/` (XML canônico dos domínios e redes);
 - `/var/lib/libvirt/` (metadados de snapshots, estado do vTPM/swtpm, dnsmasq);
 - `/etc/vm-gpu-profile/`, `/usr/local/sbin/vm-gpu-profile.sh` e
@@ -347,11 +347,11 @@ No restore (`./run.sh` com `KUBUNTU_RESTORE=s`), o restic devolve home +
 1. corrige donos/permissões de `/var/lib/libvirt` (libvirt-qemu/kvm, swtpm,
    snapshot metadata);
 2. aplica ACL `u:libvirt-qemu:x` no home e garante dono/permissão dos arquivos
-   `*.qcow2`, `*.snapshot*` e `*_VARS.fd` em `~/custom/VMs`;
+   `*.qcow2`, `*.snapshot*` e `*_VARS.fd` em `~/VMs`;
 3. faz `virsh define` das VMs restauradas que ainda não estejam definidas;
 4. instala/reinicia o `vm-gpu-profile`, que ajusta os hostdev da GPU conforme o
    entry do GRUB (normal × VFIO) e recria rede/GRUB/initramfs VFIO.
 
 Requisitos: backup com as VMs desligadas (o playbook já desliga/religa), mesmo
-caminho de home (`/home/mths/custom/VMs`) no restore e backup externo
+caminho de home (`/home/mths/VMs`) no restore e backup externo
 criptografado (os qcow2 contêm contas/tokens/saves).

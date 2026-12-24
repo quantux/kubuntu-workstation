@@ -79,9 +79,7 @@
   ansible.builtin.shell: |
     set -eu
     setfacl -m u:libvirt-qemu:x "{{ kubuntu_home }}"
-    for d in "{{ kubuntu_home }}/custom" "{{ kubuntu_vm_dir }}"; do
-      [ -d "$d" ] && setfacl -m u:libvirt-qemu:x "$d"
-    done
+    [ -d "{{ kubuntu_vm_dir }}" ] && setfacl -m u:libvirt-qemu:x "{{ kubuntu_vm_dir }}"
   args:
     executable: /bin/bash
   changed_when: false
@@ -187,7 +185,7 @@
     cmd: update-grub
   when: kubuntu_vfio_grub_custom.changed | bool
 
-- name: Verificar se há VMs restauradas em custom/VMs
+- name: Verificar se há VMs restauradas em VMs
   ansible.builtin.stat:
     path: "{{ kubuntu_vm_dir }}"
   register: kubuntu_kvm_dir
