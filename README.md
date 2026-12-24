@@ -331,7 +331,7 @@ restauradas/manuseadas à parte em `~/custom/VMs/<nome-da-vm>/`.
 ## Backup/restore das VMs libvirt (KVM)
 
 O backup (`./run.sh backup` / `backup.yml` / `backup.sh`) inclui, além da home:
-- `~/custom/VMs/` (qcow2, overlays, NVRAM, XMLs e READMEs das VMs; caminho real não oculto porque o AppArmor do libvirt bloqueia `@{HOME}/.*`; `~/.custom/VMs` e `~/workspace/kvm` são symlinks de compatibilidade);
+- `~/custom/VMs/` (qcow2, overlays, NVRAM, XMLs e READMEs das VMs; caminho real não oculto porque o AppArmor do libvirt bloqueia `@{HOME}/.*`; `~/.custom/VMs` é symlink de conveniência e os overlays qcow2 usam backing file relativo, deixando cada pasta de VM autocontida);
 - `/etc/libvirt/` (XML canônico dos domínios e redes);
 - `/var/lib/libvirt/` (metadados de snapshots, estado do vTPM/swtpm, dnsmasq);
 - `/etc/vm-gpu-profile/`, `/usr/local/sbin/vm-gpu-profile.sh` e
