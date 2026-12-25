@@ -55,4 +55,5 @@ com.github.xournalpp.xournalpp
 net.jami.Jami
 app.xemu.xemu
 com.protonvpn.www
+org.localsend.localsend_app
 
