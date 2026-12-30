@@ -32,7 +32,11 @@ kubuntu_rustdesk_sha256: "b5d682ad90cb7571ecbdbf26eef58d3c4514e726a74ef6d08ce3f0
 kubuntu_rustdesk_lan: 192.168.1.0/24
 
 # Backup interativo: use -e kubuntu_backup_yes=true para não perguntar.
+# (com true, o homelab backup só roda se -e kubuntu_homelab_backup=s for passado)
 kubuntu_backup_yes: false
+
+# CLI chamado no backup do sistema para gerar antes o backup do appdata do Pi.
+kubuntu_homelab_backup_bin: "{{ kubuntu_home }}/.local/bin/homelab"
 
 # Flatpak: por padrão, tenta de novo os apps que falharam e apenas avisa se
 # continuarem falhando. Defina true para abortar o play em caso de falha.

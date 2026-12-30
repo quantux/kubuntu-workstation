@@ -47,6 +47,75 @@
          if ((kubuntu_home ~ '/.custom/kubuntu-workstation/ignore-files') is file)
          else (playbook_dir ~ '/ignore-files') }}
 
+- name: Perguntar se deve rodar o homelab backup antes do backup do sistema
+  ansible.builtin.pause:
+    prompt: "Rodar também o homelab backup (appdata do Pi) antes do backup do sistema? (s/N)"
+  register: kubuntu_homelab_prompt
+  when:
+    - not ansible_check_mode
+    - not (kubuntu_backup_yes | bool)
+    - (kubuntu_homelab_backup | default('') | string | length) == 0
+
+- name: Definir se o homelab backup será executado
+  ansible.builtin.set_fact:
+    kubuntu_backup_do_homelab: >-
+      {{ (
+        (kubuntu_homelab_backup | default('') | string | trim | lower)
+        in ['s', 'sim', 'y', 'yes', '1', 'true']
+      ) or (
+        (kubuntu_homelab_backup | default('') | string | trim | length) == 0
+        and not (kubuntu_backup_yes | bool)
+        and (((kubuntu_homelab_prompt | default({})).get('user_input', '')
+              | string | trim | lower) in ['s', 'sim', 'y', 'yes'])
+      ) }}
+
+- name: Avisar que o homelab backup será executado antes do restic
+  ansible.builtin.debug:
+    msg: >-
+      ⏳ Rodando o homelab backup (appdata Docker do Pi) antes do backup do
+      sistema. O arquivo fica em ~/.custom/homelab/backups e entra no restic;
+      no Pi 4 isso pode levar ~30 min.
+  when:
+    - not ansible_check_mode
+    - kubuntu_backup_do_homelab | bool
+
+- name: Rodar o homelab backup (appdata Docker do Pi)
+  ansible.builtin.shell: |
+    set -euo pipefail
+    BIN="{{ kubuntu_homelab_backup_bin }}"
+    if [ ! -x "$BIN" ]; then
+      BIN="$(command -v homelab || true)"
+    fi
+    if [ -z "$BIN" ] || [ ! -x "$BIN" ]; then
+      echo "CLI homelab não encontrado (esperado em {{ kubuntu_homelab_backup_bin }})" >&2
+      exit 127
+    fi
+    "$BIN" backup
+  args:
+    executable: /bin/bash
+  become_user: "{{ kubuntu_user }}"
+  environment:
+    HOME: "{{ kubuntu_home }}"
+    USER: "{{ kubuntu_user }}"
+    LOGNAME: "{{ kubuntu_user }}"
+    PATH: "{{ kubuntu_home }}/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+  register: kubuntu_homelab_backup_run
+  changed_when: true
+  failed_when: false
+  when:
+    - not ansible_check_mode
+    - kubuntu_backup_do_homelab | bool
+
+- name: Avisar se o homelab backup falhou
+  ansible.builtin.debug:
+    msg: >-
+      ⚠️  homelab backup falhou (rc={{ kubuntu_homelab_backup_run.rc | default('?') }});
+      seguindo com o backup do sistema sem o appdata atualizado.
+  when:
+    - not ansible_check_mode
+    - kubuntu_backup_do_homelab | bool
+    - kubuntu_homelab_backup_run.rc | default(0) != 0
+
 - name: Verificar se a sessão Plasma está ativa
   ansible.builtin.command: pgrep -x plasmashell
   register: kubuntu_backup_plasma

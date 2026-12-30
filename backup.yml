@@ -3,8 +3,12 @@
 #
 # Uso:
 #   ansible-playbook backup.yml
-#   ansible-playbook backup.yml -e kubuntu_backup_yes=true   # sem avisos
+#   ansible-playbook backup.yml -e kubuntu_homelab_backup=s  # roda homelab backup
+#   ansible-playbook backup.yml -e kubuntu_homelab_backup=n  # pula homelab backup
+#   ansible-playbook backup.yml -e kubuntu_backup_yes=true   # sem avisos/prompt
 #
+# Antes do restic o playbook pergunta se deve rodar `homelab backup` (appdata
+# Docker do Pi); o tar.gz fica em ~/.custom/homelab/backups e entra no backup.
 # O repositório precisa estar disponível em kubuntu_restic_repo.
 - name: Kubuntu backup (restic)
   hosts: localhost

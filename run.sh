@@ -15,6 +15,7 @@
 #
 # Variáveis de ambiente:
 #   KUBUNTU_RESTORE=s|n   responde ao prompt do restore (evita a pergunta)
+#   KUBUNTU_HOMELAB_BACKUP=s|n  responde ao prompt do homelab backup (backup.yml)
 #   KUBUNTU_TAGS=...      atalho para --tags
 #   KUBUNTU_FORCE=1       força downloads/reinstalações (-e kubuntu_force=true)
 #   KUBUNTU_LOG_DIR=...   diretório de logs (padrão /var/log/kubuntu-workstation)
@@ -157,6 +158,10 @@ fi
 
 if [ -n "${KUBUNTU_FORCE:-}" ]; then
   ENV_ARGS+=(-e "kubuntu_force=true")
+fi
+
+if [ -n "${KUBUNTU_HOMELAB_BACKUP:-}" ]; then
+  ENV_ARGS+=(-e "kubuntu_homelab_backup=${KUBUNTU_HOMELAB_BACKUP}")
 fi
 
 # Senha vinda do ambiente/arquivo: define a variável vazia para o vars_prompt

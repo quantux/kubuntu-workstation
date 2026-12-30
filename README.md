@@ -212,9 +212,15 @@ RESTIC_PASSWORD_FILE=~/.restic-pass ansible-playbook backup.yml \
   -e kubuntu_restic_password=
 ```
 
-O `backup.yml`:
+O `backup.yml` (e o `backup.sh`):
 
 - verifica o repositório e o binário `restic`;
+- **pergunta** se deve rodar também o `homelab backup` (backup do appdata do
+  Pi) antes do backup do sistema; respondendo `s`, executa
+  `~/.local/bin/homelab backup` como o usuário `mths` (pode levar ~30 min);
+- o `.tar.gz` gerado fica em `~/.custom/homelab/backups/` (só a versão mais
+  nova) e, por estar na home, entra no `restic backup` junto com o restante do
+  sistema;
 - avisa se o `plasmashell` está aberto e sincroniza os buffers;
 - registra o wallpaper do Plasma;
 - para os containers com `docker compose down`;
@@ -222,6 +228,19 @@ O `backup.yml`:
 - executa `restic backup` com as tags `mths` e `kubuntu`;
 - **sempre** sobe de novo os containers (`stirling-pdf`, `ollama`), mesmo se o
   backup falhar.
+
+Resposta ao prompt do homelab backup:
+
+- interativo: padrão `N` (só roda com `s`/`sim`);
+- `./run.sh backup` com `KUBUNTU_HOMELAB_BACKUP=s` (ou `n`) evita a pergunta
+  (repassa `-e kubuntu_homelab_backup=...`);
+- `ansible-playbook backup.yml -e kubuntu_homelab_backup=s`;
+- `kubuntu_backup_yes=true` pula o prompt e não roda o homelab backup, a menos
+  que `kubuntu_homelab_backup=s` seja passado;
+- `sudo ./backup.sh` pergunta no terminal; use
+  `sudo env KUBUNTU_HOMELAB_BACKUP=s ./backup.sh` para responder direto.
+- Se o `homelab backup` falhar, o backup do sistema continua e o aviso aparece
+  no final.
 
 Caminhos incluídos: a home do usuário e, se existirem, `/etc/xdg`,
 `/etc/sddm.conf`, `/etc/sddm.conf.d`, `/etc/default/keyboard`,

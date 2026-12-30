@@ -51,6 +51,44 @@ user_do() {
     sudo -u "$USER_NAME" bash -l -c "$1"
 }
 
+# Pergunta se deve rodar o `homelab backup` (appdata Docker do Pi) antes do
+# backup do sistema. O tar.gz resultante fica em ~/.custom/homelab/backups e,
+# como está na home, entra no restic junto com o restante do sistema.
+run_homelab_backup() {
+    local bin="$USER_HOME/.local/bin/homelab"
+    if [ ! -x "$bin" ]; then
+        bin=$(sudo -u "$USER_NAME" bash -l -c 'command -v homelab' 2>/dev/null || true)
+    fi
+    if [ -z "$bin" ] || [ ! -x "$bin" ]; then
+        echo "⚠️  CLI homelab não encontrado (esperado em $USER_HOME/.local/bin/homelab)." >&2
+        echo "    Seguindo com o backup do sistema sem o homelab backup." >&2
+        return 0
+    fi
+    echo "Rodando homelab backup (appdata Docker do Pi) como $USER_NAME..."
+    echo "   (pode levar ~30 min; o backup do sistema só começa depois)"
+    if sudo -u "$USER_NAME" env HOME="$USER_HOME" USER="$USER_NAME" \
+        LOGNAME="$USER_NAME" PATH="$USER_HOME/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+        "$bin" backup; then
+        echo "✅ homelab backup concluído."
+    else
+        echo "⚠️  homelab backup falhou; seguindo com o backup do sistema." >&2
+    fi
+}
+
+HOMELAB_ANSWER="${KUBUNTU_HOMELAB_BACKUP:-}"
+if [ -z "$HOMELAB_ANSWER" ]; then
+    if [ -t 0 ]; then
+        read -r -p "Rodar também o homelab backup (appdata do Pi) antes do backup do sistema? (s/N): " ans || ans="n"
+        HOMELAB_ANSWER="$ans"
+    else
+        HOMELAB_ANSWER="n"
+        echo "ℹ️  Sem terminal interativo; homelab backup não será executado (use KUBUNTU_HOMELAB_BACKUP=s para rodar)."
+    fi
+fi
+case "${HOMELAB_ANSWER,,}" in
+    s|sim|y|yes|1|true) run_homelab_backup ;;
+esac
+
 # Registra o wallpaper em uso (Plasma) para reaplicá-lo na restauração (etapa 26).
 # A configuração do Plasma em si já vai no backup; aqui guardamos apenas a
 # escolha num arquivo simples. Lê a chave "Image" do grupo
