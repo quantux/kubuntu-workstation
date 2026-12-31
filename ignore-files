@@ -2,7 +2,6 @@
 # não usa mais ~/.postinstall; a exclusão fica só para snapshots antigos não
 # reintroduzirem esse lixo legado no backup/restore.
 .postinstall
-Documentos
 Downloads
 Modelos
 Música
