@@ -45,6 +45,13 @@
   changed_when: true
   when: kubuntu_restore | bool
 
+# O Dropbox não deve mais iniciar junto com a sessão. O arquivo pode voltar
+# em snapshots antigos do restic ou ser recriado pelo app; removemos sempre.
+- name: Remover o Dropbox da inicialização automática
+  ansible.builtin.file:
+    path: "{{ kubuntu_home }}/.config/autostart/dropbox.desktop"
+    state: absent
+
 - name: Avisar quando o restore foi pulado
   ansible.builtin.debug:
     msg: "Restauração via restic pulada; mantendo os dados já presentes em {{ kubuntu_home }}."
