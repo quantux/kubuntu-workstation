@@ -1,0 +1,12 @@
+---
+- name: Restart seccam-vision
+  ansible.builtin.systemd:
+    scope: user
+    name: seccam-vision.service
+    state: restarted
+    daemon_reload: true
+  become_user: "{{ kubuntu_user }}"
+  environment:
+    HOME: "{{ kubuntu_home }}"
+    XDG_RUNTIME_DIR: "/run/user/{{ kubuntu_uid }}"
+    DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/{{ kubuntu_uid }}/bus"

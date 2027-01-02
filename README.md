@@ -32,6 +32,32 @@ ignore-files             exclusões do restic
 backup.sh                backup restic em Bash (mantido)
 ```
 
+## Rotina completa após formatar (do zero)
+
+Depois de instalar o Kubuntu, o fluxo completo é:
+
+```bash
+# 1) preparar git/SSH (a chave github precisa estar disponível para clonar o repo privado)
+sudo apt-get update && sudo apt-get install -y git openssh-client
+
+# 2) obter este repositório (ou rodar o post-format.sh de onde ele estiver)
+mkdir -p ~/workspace
+git clone git@github.com:quantux/kubuntu-workstation.git ~/workspace/kubuntu-workstation
+cd ~/workspace/kubuntu-workstation
+
+# 3) rodar tudo (restore restic + pacotes + configurações + seccam_vision etc.)
+./post-format.sh
+# ou, sem interação, com a senha do restic em arquivo:
+RESTIC_PASSWORD_FILE=/caminho/da/senha KUBUNTU_RESTORE=s ./post-format.sh
+```
+
+O `post-format.sh` só clona o repositório (se chamado fora dele) e chama o
+`./run.sh`; as roles do `site.yml` são idempotentes. O restore restic devolve
+a home (inclusive `~/.config/seccam_vision/env`, `~/.config/systemd/user/` e
+`~/workspace/seccam_vision` sem `data/`/modelos ignorados), e a role
+`seccam_vision` recria o que faltar (venv, `models/yolo11n.pt`, modelo
+`qwen2.5vl:3b` no Ollama, unit systemd e serviço ativo).
+
 ## Uso
 
 O `run.sh` é o jeito recomendado: ele se reexecuta com sudo, preserva o
@@ -197,6 +223,47 @@ instalação/download e comandos interativos podem aparecer como `skipped`.
 | `31_ipv6_auto` | `ipv6` |
 | `32_rustdesk` + `33_rustdesk_guard` | `rustdesk` (`main.yml` + `guard.yml`) |
 | `34_audio_bt_soft_volume` | `audio_bt` |
+| — (extra) detector + VLM das câmeras (`seccam_vision`, systemd `--user`) | `seccam_vision` |
+| — (extra) rotina de pós-formatação (clone + restore completo) | `post-format.sh` |
+
+## seccam_vision (detector + VLM das câmeras na quantux)
+
+A role **`seccam_vision`** (tags `seccam_vision,seccam,vision,vlm`), executada
+no `site.yml` logo após a role `docker`, garante o serviço de análise de
+eventos das câmeras:
+
+- instala `python3-venv`, `python3-tk`, `ffmpeg`, `libnotify-bin` (notificação
+  KDE via `notify-send`) e `git`;
+- garante `~/workspace/seccam_vision` (clona
+  `git@github.com:quantux/seccam_vision.git` se o restore não trouxe);
+- baixa `models/yolo11n.pt` se faltar;
+- cria/valida o venv `~/.custom/python3-venv` com
+  `ultralytics`, `opencv`, `pyyaml` e `requests` (usa `uv` se existir, senão
+  `python3 -m venv`);
+- garante `~/.config/seccam_vision/env` (`0600`): se não veio do restic, tenta
+  copiar `NTFY_TOPIC`, `TELEGRAM_BOT_TOKEN` e `TELEGRAM_CHAT_ID` do
+  `~/homelab-docker-apps/.env` do Pi via SSH (chave `~/.ssh/homelab`); se o Pi
+  não responder, cria só com `NTFY_URL` e avisa;
+- garante o modelo `qwen2.5vl:3b` no Ollama (lista em
+  `kubuntu_seccam_vision_ollama_models`) quando o container `ollama` está
+  ativo, avisando se a API não responder;
+- instala `~/.config/systemd/user/seccam-vision.service` (a partir de
+  `deploy/seccam-vision.service`), habilita e inicia via `systemd --user`
+  (`graphical-session.target`, junto com a sessão KDE) e reinicia se a unit
+  mudar.
+
+Uso isolado depois do restore:
+
+```bash
+./run.sh tags seccam_vision
+systemctl --user status seccam-vision
+journalctl --user -u seccam-vision -f
+```
+
+Variáveis em `group_vars/all.yml` (`kubuntu_seccam_vision_*`). O backup restic
+já cobre `~/.config/seccam_vision/env`, `~/.config/systemd/user/` e o checkout
+`~/workspace/seccam_vision`; os artefatos ignorados pelo git (`data/`,
+`models/yolo11n.pt`) são recriados pela role.
 
 ## Backup
 

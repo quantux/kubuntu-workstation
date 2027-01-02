@@ -1,0 +1,272 @@
+---
+# seccam_vision (quantux): detector + VLM de eventos das cameras.
+# Restaura/cria o checkpoint do projeto, dependencias Python, modelo YOLO,
+# modelo VLM no Ollama, segredos (via restic ou .env do Pi), unit systemd
+# --user e inicia o servico junto com a sessao grafica.
+- name: Instalar pacotes necessarios do seccam_vision
+  ansible.builtin.apt:
+    name:
+      - git
+      - ffmpeg
+      - python3
+      - python3-venv
+      - python3-pip
+      - python3-tk
+      - libnotify-bin
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Garantir o diretorio ~/workspace
+  ansible.builtin.file:
+    path: "{{ kubuntu_home }}/workspace"
+    state: directory
+    owner: "{{ kubuntu_user }}"
+    group: "{{ kubuntu_user }}"
+    mode: "0755"
+
+- name: Verificar checkout do seccam_vision
+  ansible.builtin.stat:
+    path: "{{ kubuntu_seccam_vision_dir }}/.git"
+  register: kubuntu_seccam_vision_git
+
+- name: Clonar o repositorio seccam_vision (quando o restore nao trouxe)
+  ansible.builtin.git:
+    repo: "{{ kubuntu_seccam_vision_repo }}"
+    dest: "{{ kubuntu_seccam_vision_dir }}"
+    version: master
+    update: false
+    accept_hostkey: true
+  become_user: "{{ kubuntu_user }}"
+  environment:
+    HOME: "{{ kubuntu_home }}"
+  when: not kubuntu_seccam_vision_git.stat.exists
+
+- name: Garantir o diretorio de modelos do seccam_vision
+  ansible.builtin.file:
+    path: "{{ kubuntu_seccam_vision_dir }}/models"
+    state: directory
+    owner: "{{ kubuntu_user }}"
+    group: "{{ kubuntu_user }}"
+    mode: "0755"
+
+- name: Verificar o modelo YOLO local
+  ansible.builtin.stat:
+    path: "{{ kubuntu_seccam_vision_dir }}/models/yolo11n.pt"
+  register: kubuntu_seccam_vision_yolo
+
+- name: Baixar o modelo YOLO (yolo11n.pt)
+  ansible.builtin.get_url:
+    url: "{{ kubuntu_seccam_vision_yolo_url }}"
+    dest: "{{ kubuntu_seccam_vision_dir }}/models/yolo11n.pt"
+    owner: "{{ kubuntu_user }}"
+    group: "{{ kubuntu_user }}"
+    mode: "0644"
+    force: "{{ kubuntu_force | bool }}"
+  when: kubuntu_force | bool or not kubuntu_seccam_vision_yolo.stat.exists
+
+- name: Verificar dependencias Python do venv do seccam_vision
+  ansible.builtin.shell: |
+    set -e
+    VENV="{{ kubuntu_seccam_vision_venv }}"
+    [ -x "$VENV/bin/python3" ]
+    "$VENV/bin/python3" -c "import ultralytics, cv2, yaml, requests"
+  args:
+    executable: /bin/bash
+  become_user: "{{ kubuntu_user }}"
+  environment:
+    HOME: "{{ kubuntu_home }}"
+  register: kubuntu_seccam_vision_venv_check
+  changed_when: false
+  failed_when: false
+
+- name: Criar venv e instalar dependencias Python do seccam_vision
+  ansible.builtin.shell: |
+    set -euo pipefail
+    VENV="{{ kubuntu_seccam_vision_venv }}"
+    mkdir -p "$(dirname "$VENV")"
+    UV=""
+    if command -v uv >/dev/null 2>&1; then
+      UV="$(command -v uv)"
+    elif [ -x "{{ kubuntu_home }}/.local/bin/uv" ]; then
+      UV="{{ kubuntu_home }}/.local/bin/uv"
+    fi
+    if [ ! -x "$VENV/bin/python3" ]; then
+      if [ -n "$UV" ]; then
+        "$UV" venv --python 3.12 "$VENV" || "$UV" venv "$VENV"
+      else
+        /usr/bin/python3 -m venv "$VENV"
+      fi
+    fi
+    if [ -n "$UV" ]; then
+      "$UV" pip install --python "$VENV/bin/python3" -r "{{ kubuntu_seccam_vision_dir }}/requirements.txt"
+    else
+      "$VENV/bin/python3" -m pip install --upgrade pip
+      "$VENV/bin/python3" -m pip install -r "{{ kubuntu_seccam_vision_dir }}/requirements.txt"
+    fi
+    "$VENV/bin/python3" -c "import ultralytics, cv2, yaml, requests"
+  args:
+    executable: /bin/bash
+  become_user: "{{ kubuntu_user }}"
+  environment:
+    HOME: "{{ kubuntu_home }}"
+    PATH: "{{ kubuntu_home }}/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+  changed_when: true
+  when: kubuntu_seccam_vision_venv_check.rc != 0
+
+- name: Garantir o diretorio de ambiente do seccam_vision
+  ansible.builtin.file:
+    path: "{{ kubuntu_seccam_vision_env_dir }}"
+    state: directory
+    owner: "{{ kubuntu_user }}"
+    group: "{{ kubuntu_user }}"
+    mode: "0700"
+
+- name: Verificar o arquivo de ambiente do seccam_vision
+  ansible.builtin.stat:
+    path: "{{ kubuntu_seccam_vision_env_file }}"
+  register: kubuntu_seccam_vision_env_stat
+
+- name: Tentar obter segredos do seccam_vision no .env do Pi
+  ansible.builtin.shell: |
+    set -euo pipefail
+    umask 077
+    SSH_ARGS=(-o BatchMode=yes -o ConnectTimeout=5)
+    if [ -f "{{ kubuntu_seccam_vision_pi_key }}" ]; then
+      SSH_ARGS+=(-i "{{ kubuntu_seccam_vision_pi_key }}" -o IdentitiesOnly=yes)
+    fi
+    OUT="$(ssh "${SSH_ARGS[@]}" "{{ kubuntu_seccam_vision_pi_host }}" \
+      'grep -E "^(NTFY_TOPIC|TELEGRAM_BOT_TOKEN|TELEGRAM_CHAT_ID)=" ~/homelab-docker-apps/.env')"
+    printf 'NTFY_URL=http://192.168.1.2:2586\n%s\n' "$OUT" > "{{ kubuntu_seccam_vision_env_file }}"
+    chmod 600 "{{ kubuntu_seccam_vision_env_file }}"
+  args:
+    executable: /bin/bash
+  become_user: "{{ kubuntu_user }}"
+  environment:
+    HOME: "{{ kubuntu_home }}"
+  register: kubuntu_seccam_vision_env_fetch
+  changed_when: true
+  failed_when: false
+  no_log: true
+  when:
+    - not kubuntu_seccam_vision_env_stat.stat.exists
+    - kubuntu_seccam_vision_fetch_env_from_pi | bool
+
+- name: Criar ambiente minimo do seccam_vision se nao foi possivel buscar no Pi
+  ansible.builtin.copy:
+    dest: "{{ kubuntu_seccam_vision_env_file }}"
+    content: |
+      NTFY_URL=http://192.168.1.2:2586
+    owner: "{{ kubuntu_user }}"
+    group: "{{ kubuntu_user }}"
+    mode: "0600"
+  when:
+    - not kubuntu_seccam_vision_env_stat.stat.exists
+    - (not (kubuntu_seccam_vision_fetch_env_from_pi | bool)) or ((kubuntu_seccam_vision_env_fetch.rc | default(1)) != 0)
+
+- name: Avisar quando o ambiente do seccam_vision ficou sem os segredos do Pi
+  ansible.builtin.debug:
+    msg: >-
+      ⚠️  {{ kubuntu_seccam_vision_env_file }} foi criado apenas com NTFY_URL;
+      copie NTFY_TOPIC/TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID do .env do Pi para
+      habilitar ntfy/Telegram (o KDE funciona sem isso).
+  when:
+    - not kubuntu_seccam_vision_env_stat.stat.exists
+    - (not (kubuntu_seccam_vision_fetch_env_from_pi | bool)) or ((kubuntu_seccam_vision_env_fetch.rc | default(1)) != 0)
+
+- name: Ajustar dono e permissao do arquivo de ambiente do seccam_vision
+  ansible.builtin.file:
+    path: "{{ kubuntu_seccam_vision_env_file }}"
+    owner: "{{ kubuntu_user }}"
+    group: "{{ kubuntu_user }}"
+    mode: "0600"
+
+- name: Verificar se o container ollama esta rodando
+  ansible.builtin.shell: docker ps --filter name=ollama --quiet
+  args:
+    executable: /bin/bash
+  register: kubuntu_seccam_vision_ollama_ps
+  changed_when: false
+  failed_when: false
+
+- name: Aguardar a API do Ollama responder
+  ansible.builtin.command: curl -fsS http://127.0.0.1:11434/api/tags
+  register: kubuntu_seccam_vision_ollama_api
+  changed_when: false
+  failed_when: false
+  retries: 10
+  delay: 3
+  until: kubuntu_seccam_vision_ollama_api.rc == 0
+  when: kubuntu_seccam_vision_ollama_ps.stdout | trim | length > 0
+
+- name: Listar os modelos ja instalados no Ollama
+  ansible.builtin.shell: docker exec ollama ollama list 2>/dev/null | awk 'NR>1 {print $1}'
+  args:
+    executable: /bin/bash
+  register: kubuntu_seccam_vision_ollama_models_installed
+  changed_when: false
+  failed_when: false
+  when:
+    - kubuntu_seccam_vision_ollama_ps.stdout | trim | length > 0
+    - (kubuntu_seccam_vision_ollama_api.rc | default(1)) == 0
+
+- name: Baixar os modelos do Ollama necessarios ao seccam_vision
+  ansible.builtin.command:
+    argv:
+      - docker
+      - exec
+      - ollama
+      - ollama
+      - pull
+      - "{{ item }}"
+  loop: "{{ kubuntu_seccam_vision_ollama_models }}"
+  register: kubuntu_seccam_vision_ollama_pull
+  changed_when: true
+  when:
+    - kubuntu_seccam_vision_ollama_ps.stdout | trim | length > 0
+    - (kubuntu_seccam_vision_ollama_api.rc | default(1)) == 0
+    - item not in (kubuntu_seccam_vision_ollama_models_installed.stdout_lines | default([]))
+
+- name: Avisar quando o Ollama nao esta disponivel para baixar modelos
+  ansible.builtin.debug:
+    msg: >-
+      ⚠️  Ollama nao respondeu em 127.0.0.1:11434; os modelos
+      {{ kubuntu_seccam_vision_ollama_models | join(', ') }} nao foram
+      verificados. Rode a role docker antes (./run.sh tags docker) e repita
+      ./run.sh tags seccam_vision.
+  when: >-
+    (kubuntu_seccam_vision_ollama_ps.stdout | trim | length == 0) or
+    ((kubuntu_seccam_vision_ollama_api.rc | default(1)) != 0)
+
+- name: Garantir o diretorio de units do systemd --user
+  ansible.builtin.file:
+    path: "{{ kubuntu_seccam_vision_unit_dir }}"
+    state: directory
+    owner: "{{ kubuntu_user }}"
+    group: "{{ kubuntu_user }}"
+    mode: "0755"
+
+- name: Instalar a unit systemd --user do seccam_vision
+  ansible.builtin.copy:
+    src: "{{ kubuntu_seccam_vision_dir }}/deploy/seccam-vision.service"
+    dest: "{{ kubuntu_seccam_vision_unit_dir }}/seccam-vision.service"
+    remote_src: true
+    owner: "{{ kubuntu_user }}"
+    group: "{{ kubuntu_user }}"
+    mode: "0644"
+  register: kubuntu_seccam_vision_unit
+  notify: Restart seccam-vision
+
+- name: Habilitar e iniciar o seccam-vision.service (systemd --user)
+  ansible.builtin.systemd:
+    scope: user
+    name: seccam-vision.service
+    enabled: true
+    state: started
+    daemon_reload: true
+  become_user: "{{ kubuntu_user }}"
+  environment:
+    HOME: "{{ kubuntu_home }}"
+    XDG_RUNTIME_DIR: "/run/user/{{ kubuntu_uid }}"
+    DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/{{ kubuntu_uid }}/bus"
+  when: not ansible_check_mode

@@ -90,6 +90,8 @@
       tags: [ssh]
     - role: docker
       tags: [docker]
+    - role: seccam_vision
+      tags: [seccam_vision, seccam, vision, vlm]
     - role: shell
       tags: [shell, zsh]
     - role: cleanup

@@ -41,3 +41,17 @@ kubuntu_homelab_backup_bin: "{{ kubuntu_home }}/.local/bin/homelab"
 # Flatpak: por padrão, tenta de novo os apps que falharam e apenas avisa se
 # continuarem falhando. Defina true para abortar o play em caso de falha.
 kubuntu_flatpak_fail_on_error: false
+
+# seccam_vision (detector + VLM de eventos das cameras na quantux).
+kubuntu_seccam_vision_repo: "git@github.com:quantux/seccam_vision.git"
+kubuntu_seccam_vision_dir: "{{ kubuntu_home }}/workspace/seccam_vision"
+kubuntu_seccam_vision_venv: "{{ kubuntu_home }}/.custom/python3-venv"
+kubuntu_seccam_vision_yolo_url: "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11n.pt"
+kubuntu_seccam_vision_ollama_models:
+  - qwen2.5vl:3b
+kubuntu_seccam_vision_env_dir: "{{ kubuntu_home }}/.config/seccam_vision"
+kubuntu_seccam_vision_env_file: "{{ kubuntu_home }}/.config/seccam_vision/env"
+kubuntu_seccam_vision_unit_dir: "{{ kubuntu_home }}/.config/systemd/user"
+kubuntu_seccam_vision_fetch_env_from_pi: true
+kubuntu_seccam_vision_pi_host: homelab@192.168.1.2
+kubuntu_seccam_vision_pi_key: "{{ kubuntu_home }}/.ssh/homelab"
